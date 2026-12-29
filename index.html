@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>DraftWitness · Rewrite review</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#192a3b;background:#f6f6f2;font:16px/1.5 system-ui,sans-serif}main{max-width:1170px;margin:auto;padding:24px 4% 50px}header,nav,.line,.actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header,.line{justify-content:space-between}header{padding-bottom:19px;border-bottom:1px solid #d4d9dd}strong{font-size:21px;letter-spacing:-.8px}strong:before{content:'DW';color:white;background:#234fa1;padding:8px 7px;font: bold 15px monospace;margin-right:10px;border-radius:7px}h1{font:normal clamp(38px,5vw,60px)/1.1 Georgia;margin:35px 0 10px;letter-spacing:-1.7px}p{margin:6px 0 18px;color:#495b6b}button,select,textarea{font:inherit;color:inherit}button,select{border:1px solid #cbd3db;border-radius:8px;background:#fff;font-size:14px;font-weight:600;padding:10px 14px;cursor:pointer}button:hover{border-color:#234fa1}button:disabled{opacity:.55;cursor:default}.primary{background:#234fa1;color:white;border-color:#234fa1}small,label,.tag{font-weight:600;font-size:13px;color:#516477}nav{margin:25px 0 15px}.cols{display:grid;grid-template-columns:1fr 1fr;gap:16px}.paper,article{background:white;border:1px solid #d6dce0;border-radius:13px;min-width:0}.paper>.line{padding:13px 18px;border-bottom:1px solid #e1e5e9}textarea{display:block;padding:17px;width:100%;border:0;background:none;min-height:171px;resize:vertical;line-height:1.65}#message{font-size:14px;margin:0}.actions{margin:16px 0 24px}h2{margin:0;font-size:21px;letter-spacing:-.5px}article{padding:17px 20px;margin:12px 0}article.done{background:#eff6ee}.tag{color:#8c341e;background:#ffede3;border-radius:6px;padding:5px 10px;margin-right:10px}article b{font-size:15px}article .cols{margin:12px 0 16px}article .cols div{overflow-wrap:anywhere;white-space:pre-wrap}mark{padding:2px 1px;background:#ffe0cf;border-radius:3px}article .cols div+div mark{background:#d9e7ff}article small{display:block;margin-bottom:6px}footer{border-top:1px solid #d6dce0;margin-top:26px;padding-top:16px;color:#506175;font-size:14px}.done .tag{background:#d1ead5;color:#315738}#progress{height:5px;width:100%;accent-color:#234fa1}button:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid #7099e8;outline-offset:2px}
+@media(max-width:680px){.cols{grid-template-columns:1fr}textarea{min-height:156px}article{padding:14px}header small{font-size:12px}nav{gap:7px}button{padding:9px 10px}}
+</style></head>
+<body><main>
+<header><strong>DraftWitness</strong><small>Local comparison · No uploads</small><button id="reset">Clear both</button></header>
+<h1>Did the rewrite change the deal?</h1>
+<p>Compare your original with an AI rewrite. Review the numbers, deadlines and promises before you send it.</p>
+<nav><label for="demo">Try an example</label><select id="demo"><option>Refund request</option><option>Swapped prices</option><option>Job offer</option></select><button id="load">Load example</button></nav>
+<div class="cols">
+<div class="paper"><div class="line"><label for="a">01 &nbsp; Original</label><small id="ac"></small></div><textarea spellcheck="false" autocomplete="off" id="a" placeholder="Paste the source text here…"></textarea></div>
+<div class="paper"><div class="line"><label for="b">02 &nbsp; AI rewrite</label><small id="bc"></small></div><textarea spellcheck="false" autocomplete="off" id="b" placeholder="Paste the rewritten version…"></textarea></div>
+</div>
+<div class="actions"><button class="primary" id="run">Compare drafts</button><p id="message" role="status"></p></div>
+<section id="review" hidden>
+<div class="line"><h2 id="summary"></h2><div class="actions"><button id="filter">Show pending only</button><button id="export">Export review</button></div></div>
+<progress id="progress" aria-label="Review progress"></progress>
+<div id="cards"></div>
+<p id="warning"></p></section>
+<footer>English pattern matching can miss changes and flag harmless edits. Check the full text yourself. DraftWitness cannot verify the facts. Exported JSON includes excerpts from both drafts.</footer>
+</main>
+<script src="witness.js"></script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id),el=(tag,t)=>{const n=document.createElement(tag);n.textContent=t;return n};
+const examples=[
+ ['We may refund $250 by Friday if the item is returned. Shipping is not refundable.','We will refund $350 by Monday. Shipping is refundable.'],
+ ['Basic costs $10. Pro costs $50.','Basic costs $50. Pro costs $10.'],
+ ['The role is remote for 3 days a week. The starting salary is $85,000. Please reply by March 12.','The role is remote for 5 days a week. The starting salary is $85,000. Please reply by March 15.']
+];
+let report=null,pending=false,decisions=new Map(),example=true;
+function invalidate(){
+ report=null;decisions.clear();pending=false;$('review').hidden=true;$('cards').replaceChildren();
+ $('message').textContent='';
+ for(const id of ['a','b'])$(id+'c').textContent=$(id).value.length.toLocaleString()+' characters';
+}
+function evidence(hit,label,id){
+ const n=el('div','');n.append(el('small',label));
+ if(!hit){n.append('No matching detail');return n}
+ const text=$(id).value;
+ const start=Math.max(0,hit.start-49),end=Math.min(text.length,hit.end+49);
+ n.append((start?'…':'')+text.slice(start,hit.start),el('mark',hit.value),text.slice(hit.end,end)+(end<text.length?'…':''));
+ return n
+}
+function update(){
+ let count=report.changes.length;
+ $('summary').textContent=(count-decisions.size)+' pending · '+decisions.size+' reviewed';
+ $('progress').max=count||1;$('progress').value=count?decisions.size:1;
+ $('filter').textContent=pending?'Show all':'Show pending only';$('filter').disabled=!count;
+ for(const card of $('cards').children){
+  const value=decisions.get(+card.dataset.id);
+  card.hidden=pending&&!!value;card.classList.toggle('done',!!value);
+  card.querySelector('small.verdict').textContent=value||'Pending';
+ }
+ $('warning').textContent=!count?'No differences detected by these rules. Read both drafts for changes in meaning.':
+  decisions.size===count?'Review recorded. Apply any corrections in your draft before sending.':'Decisions record your review. They do not edit the text.';
+}
+function run(){
+ invalidate();
+ try{report=DraftWitness.compare($('a').value,$('b').value)}
+ catch(e){$('message').textContent=e.message;return}
+ $('message').textContent=report.changes.length+' flagged · '+report.preserved+' matching details';
+ for(const c of report.changes){
+  const card=el('article','');card.dataset.id=c.id;
+  const head=el('div',''),tag=el('span',c.kind);tag.className='tag';head.append(tag,el('b',c.type));
+  const cols=el('div','');cols.className='cols';cols.append(evidence(c.original,'Original','a'),evidence(c.rewrite,'Rewrite','b'));
+  const line=el('div','');line.className='line';const state=el('small','Pending');state.className='verdict';line.append(state);
+  const opts=el('div','');opts.className='actions';opts.style.margin='0';
+  for(const label of ['Needs correction','Intentional','Undo']){
+   const button=el('button',label);button.onclick=()=>{if(label==='Undo')decisions.delete(c.id);else decisions.set(c.id,label);update()};opts.append(button)
+  }
+  line.append(opts);card.append(head,cols,line);$('cards').append(card)
+ }
+ $('review').hidden=false;update()
+}
+for(const id of ['a','b'])$(id).oninput=()=>{example=false;invalidate()};
+$('reset').onclick=()=>{$('a').value=$('b').value='';invalidate();$('a').focus()};
+$('run').onclick=run;
+$('load').onclick=()=>{
+ if(!example&&($('a').value||$('b').value)&&!confirm('Replace your drafts and review with the example?'))return;
+ [$('a').value,$('b').value]=examples[$('demo').selectedIndex];example=true;run()
+};
+$('filter').onclick=()=>{pending=!pending;update()};
+$('export').onclick=()=>{
+ if(!report)return;
+ const data={...report,changes:report.changes.map(c=>({...c,decision:decisions.get(c.id)||'Pending'}))};
+ const link=el('a','');link.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));link.download='draftwitness-review.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),5000)
+};
+$('load').click()
+</script></body></html>
